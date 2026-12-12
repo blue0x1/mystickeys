@@ -49,7 +49,8 @@ to MSI laptop keyboards.
 ## Supported hardware
 | Controller | USB ID(s) | Example models | Status |
 |---|---|---|---|
-| **MysticLight** MS-156x/160x | `1462:1601` `:1603` `:1605` `:1562-1564` `:1570` `:1572`, **plus any other `1462` laptop controller** with the same HID layout | Crosshair 16, Vector, Sword, newer Raider | ✅ supported |
+| **MysticLight** MS-1603 | `1462:1603` | Vector 16 HX AI (A2XWHG) | ✅ supported: 4-byte zone mask, 3 key-group zones (see below) |
+| **MysticLight** MS-156x/160x | `1462:1601` `:1605` `:1562-1564` `:1570` `:1572`, **plus any other `1462` laptop controller** with the same HID layout | Crosshair 16, Vector, Sword, newer Raider | ✅ supported |
 | **SteelSeries 3-zone** | `1770:ff00` | older GL / GE / GP | ⚠️ implemented from docs, **experimental** |
 | **SteelSeries per-key** | `1038:1122` | GE / GS / GT / Stealth | ↪️ detected, delegates to [`msi-perkeyrgb`](https://github.com/Askannz/msi-perkeyrgb) |
 
@@ -69,9 +70,25 @@ If auto-detection still misses your keyboard, force it:
 ./bin/mystickeys list                                         # find your /dev/hidrawN
 sudo ./bin/mystickeys --device /dev/hidraw1 --backend mysticlight color red
 ```
-Backends: `mysticlight`, `steelseries-3zone`, `steelseries-perkey`
+Backends: `mysticlight`, `mysticlight-1603`, `steelseries-3zone`, `steelseries-perkey`
 (see `./bin/mystickeys info`). If an unlisted model works, please report its USB ID
 so it can be added to the tested list.
+
+### MS-1603 (Vector 16 HX AI): zones are key groups
+
+This controller (`1462:1603`) selects zones with a 4-byte mask instead of
+one byte; with the one-byte form only the top-left keys respond, so older
+versions changed only the upper half of the keyboard. MysticKeys picks the
+right format by USB ID. Its zones are key groups, not left-to-right sections:
+
+| Zone | Keys |
+|---|---|
+| `1` | top-left block: F-keys, number and QWERTY rows |
+| `2` | home row left (Caps to F/G) and the top of the numpad |
+| `3` | home row right (G/H to Enter), Shift and bottom rows |
+
+`mystickeys detect` prints this table for your keyboard. Live effects use
+the three groups; `typing` lights the group you type in.
 
 > **Experimental backends** send their documented command bytes but have not
 > been confirmed on real hardware. If you own such a laptop and test it, please

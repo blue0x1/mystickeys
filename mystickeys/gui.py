@@ -36,9 +36,10 @@ _ZOOM   = 2            # gradients rendered at half-res then zoomed
 
 
 def _physical_zones():
+    """(zone names in order, {zone: description}) for the detected model."""
     found = detect()
     if not found:
-        return ["1", "2", "3", "4"]
+        return ["1", "2", "3", "4"], {}
     cls = found[0]
     seen, out = set(), []
     for z in sorted((z for z in cls.zones if z != "all"), key=lambda z: cls.zones[z]):
@@ -46,7 +47,7 @@ def _physical_zones():
             continue
         seen.add(cls.zones[z])
         out.append(z)
-    return out
+    return out, dict(cls.zone_labels)
 
 
 # seconds per pass
@@ -58,7 +59,7 @@ class App:
         self.root = root
         self.h, self.s, self.v = 0.42, 0.85, 0.80   # fallback start color
         self.bright = 100
-        self.zones = _physical_zones()
+        self.zones, self.zone_labels = _physical_zones()
         self.zone_colors = {z: (20, 20, 26) for z in self.zones}
         self.target = "all"
         self.direction = 1          # 1 = left to right, 0 = right to left
@@ -202,6 +203,8 @@ class App:
                          font=("Segoe UI", 9, "bold"), cursor="hand2")
             b.pack(side="left", padx=3)
             b.bind("<Button-1>", lambda e, n=name: self._set_target(n))
+            if name in self.zone_labels:
+                self._bind_tip(b, f"zone {name}: {self.zone_labels[name]}")
             self.chip_btns[name] = b
 
         # brightness (custom slider: filled track + knob + live % label)
@@ -598,6 +601,9 @@ class App:
                 b.configure(bg=ACCENT, fg="#0f1115")
             else:
                 b.configure(bg=PANEL, fg=FG)
+        if name in self.zone_labels:
+            self.status.configure(text=f"zone {name}: {self.zone_labels[name]}",
+                                  fg=MUTED)
         self._draw_zone_bar()
 
     # -- interaction -------------------------------------------------------

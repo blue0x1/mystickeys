@@ -128,9 +128,19 @@ def run_tests(kb, ask: Ask) -> List[Tuple[str, str]]:
     results.append(("Orange (255,128,0)", {"y": "ok", "r": "looks red",
                                            "g": "looks yellow/green"}.get(a, "skipped")))
 
+    labels = getattr(kb, "zone_labels", {}) or {}
     for i, z in enumerate(physical):
-        kb.set_color((0, 0, 0), zone="all", save=False)
+        kb.turn_off(zone="all", save=False)
         kb.set_color((255, 255, 255), zone=z, save=False)
+        if z in labels:
+            # key-group zones (e.g. MS-1603): ask about the expected group
+            a = _choice(ask, f"Zone {z}: is exactly this lit: {labels[z]}? "
+                             f"[y]es, [p]artly / other keys, [a]ll, [n]one:",
+                        "ypan")
+            results.append((f"Zone {z} alone", {
+                "y": "ok", "p": "different keys lit", "a": "whole keyboard lit",
+                "n": "nothing lit", "s": "skipped"}[a]))
+            continue
         a = _choice(ask, f"Zone {z}: which part is lit? 1=left .. "
                          f"{len(physical)}=right, a=all, n=none:",
                     "".join(str(k + 1) for k in range(len(physical))) + "an")
