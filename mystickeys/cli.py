@@ -26,7 +26,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("-z", "--zone", default="all",
                    help="target zone: depends on model "
-                        "(MysticLight: 1-4/all; SteelSeries: left/middle/right/all)")
+                        "(MysticLight: 1-4/all; MS-1603: 1-3/all; "
+                        "SteelSeries: left/middle/right/all). "
+                        "'mystickeys detect' lists yours")
     p.add_argument("-b", "--brightness", type=int, default=100, metavar="0-100",
                    help="brightness percent applied to colors (default: 100)")
     p.add_argument("--device", metavar="/dev/hidrawN",
@@ -114,6 +116,8 @@ def _cmd_detect(device=None, backend=None) -> int:
         print("Note       : this USB ID is not in the tested list. If it works, "
               "please report it so it can be added.")
     print(f"Zones      : {', '.join(cls.zones)}")
+    for z, label in cls.zone_labels.items():
+        print(f"  zone {z:<6}: {label}")
     print(f"Effects    : {'yes' if cls.supports_effects else 'no'}")
     return 0
 
@@ -173,10 +177,8 @@ def _cmd_live(args) -> int:
     try:
         kb = open_keyboard(args.device, args.backend)
         with kb:
-            cls = live.LIVE[args.name][0]
-            n = len(live.physical_zones(kb))
-            effect = (cls(n, color=parse_color(args.color))
-                      if args.name == "typing" else cls(n))
+            effect = live.make_effect(args.name, kb,
+                                      color=parse_color(args.color))
             print(f"Live '{args.name}' running. Press Ctrl+C to stop.")
             live.run(kb, effect, stop, brightness=args.brightness)
         print("Stopped; keyboard restored to its saved effect.")
@@ -221,6 +223,8 @@ def _cmd_info() -> int:
         print(f"      key     : {cls.key}")
         print(f"      USB IDs : {ids}")
         print(f"      zones   : {', '.join(cls.zones)}")
+        for z, label in cls.zone_labels.items():
+            print(f"        {z}: {label}")
         print(f"      effects : {'yes' if cls.supports_effects else 'no'}\n")
     return 0
 

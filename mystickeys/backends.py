@@ -7,6 +7,8 @@ and returns the right backend.
 Coverage
 --------
 * MysticLightBackend      1462:16xx   MS-156x/160x (Crosshair/Vector/Sword...)
+* MysticLightWideBackend  1462:1603   MS-1603 (Vector 16 HX...): same packets,
+                                      but a 4-byte zone-select mask
 * SteelSeries3ZoneBackend 1770:ff00   older 3-zone SteelSeries (GL/GE/GP...)
                                       -- implemented from documented protocol,
                                          UNTESTED here.
@@ -50,6 +52,9 @@ class Backend:
     supports_effects = False
     # ordered zone labels -> internal mask/id; "all" is required
     zones: Dict[str, int] = {"all": 0xFF}
+    # optional human description of what each zone lights, for models whose
+    # zones are key groups rather than left-to-right sections
+    zone_labels: Dict[str, str] = {}
 
     @classmethod
     def probe(cls, vid: int, pid: int, desc: Optional[Descriptor],
@@ -118,7 +123,7 @@ class Backend:
 class MysticLightBackend(Backend):
     name = "MysticLight (MS-156x/160x)"
     key = "mysticlight"
-    ids = ((0x1462, 0x1601), (0x1462, 0x1603), (0x1462, 0x1605),
+    ids = ((0x1462, 0x1601), (0x1462, 0x1605),
            (0x1462, 0x1562), (0x1462, 0x1563), (0x1462, 0x1564),
            (0x1462, 0x1570), (0x1462, 0x1572))
     full_rgb = True
@@ -128,6 +133,7 @@ class MysticLightBackend(Backend):
     REPORT_WRITE = 2
     REPORT_READ = 1
     PACKET_SIZE = 64
+    MASK_BYTES = 1  # width of the zone-select mask (little endian)
     P_SELECT = 1
     P_EFFECT = 2
     P_SAVE = 0xA0
@@ -154,7 +160,10 @@ class MysticLightBackend(Backend):
         self.dev.get_feature(self.REPORT_READ, self.PACKET_SIZE)
 
     def _select(self, mask: int) -> None:
-        self._packet(self.P_SELECT, bytes([mask & 0xFF]))
+        if not 0 <= mask < 1 << (8 * self.MASK_BYTES):
+            raise KeyboardError(f"zone mask {mask:#x} does not fit "
+                                f"{self.MASK_BYTES} byte(s)")
+        self._packet(self.P_SELECT, mask.to_bytes(self.MASK_BYTES, "little"))
 
     MAX_KEYFRAMES = 10  # the MCU ignores packets with more
 
@@ -238,6 +247,42 @@ class MysticLightBackend(Backend):
             self._save()
 
 
+class MysticLightWideBackend(MysticLightBackend):
+    """MysticLight MS-1603 (1462:1603, e.g. Vector 16 HX AI A2XWHG).
+
+    Same packets as the MS-156x/160x controllers, but the zone-select packet
+    carries a 4-byte mask: ``02 01 M0 M1 M2 M3``. With the one-byte form only
+    the key group behind M0 (the top-left block) is reached, which is why
+    "whole keyboard" changes used to cover only the upper half.
+
+    Each mask byte drives one key group. Verified on a Vector 16 HX AI
+    A2XWHG (bcdDevice 5.00): M0..M2 together light every key, M3 lights
+    nothing on that unit. "all" still sets M3 as well, since another
+    1603 unit was reported with keys behind it (nixfred/lightshow).
+    The bits inside each byte are not mapped, so groups are all-or-nothing.
+    """
+
+    name = "MysticLight MS-1603 (4-byte zone mask)"
+    key = "mysticlight-1603"
+    ids = ((0x1462, 0x1603),)
+    MASK_BYTES = 4
+    zones = {"all": 0xFFFFFFFF,
+             "1": 0x000000FF,
+             "2": 0x0000FF00,
+             "3": 0x00FF0000}
+    zone_labels = {
+        "1": "top-left block (F-keys, number and QWERTY rows)",
+        "2": "home row left (Caps to F/G) and top of the numpad",
+        "3": "home row right (G/H to Enter), Shift and bottom rows",
+    }
+
+    @classmethod
+    def probe(cls, vid, pid, desc, name):
+        # Its HID descriptor is identical to the 1-byte-mask models, so the
+        # wide mask is only ever chosen by exact USB ID.
+        return False
+
+
 # ===========================================================================
 # SteelSeries 3-zone 1770:ff00  (untested)
 # ===========================================================================
@@ -313,6 +358,7 @@ class SteelSeriesPerKeyBackend(Backend):
 # Registry / dispatch
 # ===========================================================================
 ALL_BACKENDS = (
+    MysticLightWideBackend,
     MysticLightBackend,
     SteelSeries3ZoneBackend,
     SteelSeriesPerKeyBackend,

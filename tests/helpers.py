@@ -6,7 +6,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from mystickeys.backends import MysticLightBackend  # noqa: E402
+from mystickeys.backends import (MysticLightBackend,  # noqa: E402
+                                 MysticLightWideBackend)
 
 # Report descriptor of a real MysticLight laptop keyboard (1462:1601)
 MYSTICLIGHT_DESCRIPTOR = bytes.fromhex(
@@ -49,6 +50,13 @@ class FakeDevice:
 
 def fake_mysticlight():
     kb = MysticLightBackend("/dev/null", 0x1462, 0x1601)
+    kb.dev = FakeDevice()
+    return kb
+
+
+def fake_ms1603():
+    """MS-1603 (1462:1603): same packets, 4-byte zone-select mask."""
+    kb = MysticLightWideBackend("/dev/null", 0x1462, 0x1603)
     kb.dev = FakeDevice()
     return kb
 

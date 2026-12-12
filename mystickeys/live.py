@@ -400,21 +400,32 @@ def _row(codes, start=0.0, widths=None):
 
 
 _KEY_X = {}
-_KEY_X.update(_row([1, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 87, 88, 110, 111],
-                   widths={}))                                     # Esc, F1-F12
-_KEY_X.update(_row([41, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
-                   widths={13: 2.0}))                             # ` 1 ... Bksp
-_KEY_X.update(_row([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 43],
-                   widths={0: 1.5, 13: 1.5}))                     # Tab Q ... \
-_KEY_X.update(_row([58, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 28],
-                   widths={0: 1.75, 12: 2.25}))                   # Caps A ... Enter
-_KEY_X.update(_row([42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54],
-                   widths={0: 2.25, 11: 2.75}))                   # Shift Z ... Shift
-_KEY_X.update(_row([29, 0, 125, 56, 57, 100, 97, 105, 108, 106],
-                   widths={4: 5.0}))                              # Ctrl ... arrows
-_KEY_X[103] = 12.5                                                 # up arrow
+_KEY_ROW = {}  # 0 = F-key row ... 5 = bottom row
+
+
+def _add_row(row, pos):
+    _KEY_X.update(pos)
+    _KEY_ROW.update({code: row for code in pos})
+
+
+_add_row(0, _row([1, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 87, 88, 110, 111],
+                 widths={}))                                       # Esc, F1-F12
+_add_row(1, _row([41, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+                 widths={13: 2.0}))                               # ` 1 ... Bksp
+_add_row(2, _row([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 43],
+                 widths={0: 1.5, 13: 1.5}))                       # Tab Q ... \
+_add_row(3, _row([58, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 28],
+                 widths={0: 1.75, 12: 2.25}))                     # Caps A ... Enter
+_add_row(4, _row([42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54],
+                 widths={0: 2.25, 11: 2.75}))                     # Shift Z ... Shift
+_add_row(5, _row([29, 0, 125, 56, 57, 100, 97, 105, 108, 106],
+                 widths={4: 5.0}))                                # Ctrl ... arrows
+_KEY_X[103], _KEY_ROW[103] = 12.5, 4                               # up arrow
 for _code in (102, 104, 107, 109, 99, 119):  # Home PgUp End PgDn PrtSc Pause
     _KEY_X[_code] = 14.5
+    _KEY_ROW[_code] = 0
+_NUMPAD = set(range(71, 84)) | {55, 74, 78, 96, 98, 117}
+_NUMPAD_TOP = {69, 98, 55, 74}  # NumLock / * - : the numpad's top row
 _LAYOUT_W = 15.0
 
 EV_KEY = 1
@@ -449,9 +460,12 @@ class Typing(LiveEffect):
     fps = 40
     FADE = 0.35  # seconds for a flash to fade to half
 
-    def __init__(self, zones, color: RGB = (0, 200, 255), idle: float = 0.08):
+    def __init__(self, zones, color: RGB = (0, 200, 255), idle: float = 0.08,
+                 zone_of: Optional[Callable[[int], Optional[int]]] = None):
         super().__init__(zones)
         self.color, self.idle = color, idle
+        if zone_of is not None:
+            self._zone_of = zone_of
         self.heat = [0.0] * zones
         self.fd: Optional[int] = None
         self._last = time.monotonic()
@@ -472,7 +486,7 @@ class Typing(LiveEffect):
             self.fd = None
 
     def _zone_of(self, code: int) -> Optional[int]:
-        if code >= 71 and code <= 83 or code in (55, 74, 78, 96, 98, 117):
+        if code in _NUMPAD:
             return self.n - 1  # numpad keys -> rightmost zone
         x = _KEY_X.get(code)
         if x is None:
@@ -504,6 +518,41 @@ class Typing(LiveEffect):
             self.heat[i] *= decay
             out.append(_dim(self.color, self.idle + (1 - self.idle) * self.heat[i]))
         return out
+
+
+def ms1603_zone_of(code: int) -> Optional[int]:
+    """Key -> zone index (0-2) for the MS-1603 key groups.
+
+    Verified on hardware: group 0 is the top-left block (rows 0-2), group 1
+    the home row up to F/G plus the top of the numpad, group 2 the home row
+    from G/H plus the Shift and bottom rows. Keys at the right end of the top
+    rows and the middle of the numpad were not mapped one by one; they go to
+    the nearest group by row.
+    """
+    if code in _NUMPAD_TOP:
+        return 1
+    if code in _NUMPAD:
+        return 2
+    row, x = _KEY_ROW.get(code), _KEY_X.get(code)
+    if row is None or x is None:
+        return None
+    if row <= 2:
+        return 0
+    if row == 3:
+        return 1 if x < 6.0 else 2  # Caps..F | G..Enter
+    return 2
+
+
+_TYPING_LAYOUTS = {"mysticlight-1603": ms1603_zone_of}
+
+
+def make_effect(name: str, kb, color: RGB = (0, 200, 255)) -> "LiveEffect":
+    """Build live effect `name` sized (and, for typing, mapped) for `kb`."""
+    cls = LIVE[name][0]
+    n = len(physical_zones(kb))
+    if cls is Typing:
+        return Typing(n, color=color, zone_of=_TYPING_LAYOUTS.get(kb.key))
+    return cls(n)
 
 
 LIVE = {
@@ -647,8 +696,6 @@ def run_saved(stop: threading.Event) -> None:
 
     kb = open_keyboard()
     with kb:
-        n = len(physical_zones(kb))
-        cls = LIVE[name][0]
-        effect = (cls(n, color=tuple(state.get("color", (0, 200, 255))))
-                  if name == "typing" else cls(n))
+        effect = make_effect(name, kb,
+                             color=tuple(state.get("color", (0, 200, 255))))
         run(kb, effect, stop, brightness=brightness)

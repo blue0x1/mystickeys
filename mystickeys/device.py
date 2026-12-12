@@ -11,13 +11,16 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Tuple
 
-from .backends import KeyboardError, MysticLightBackend, detect_info
+from .backends import (KeyboardError, MysticLightBackend,
+                       MysticLightWideBackend, detect_info)
+from .hidraw import enumerate_devices
 from .colors import scale  # noqa: F401  (re-export)
 
 RGB = Tuple[int, int, int]
 
 VENDOR_ID = 0x1462
-PRODUCT_IDS = tuple(pid for vid, pid in MysticLightBackend.ids)
+_MYSTICLIGHT = (MysticLightWideBackend, MysticLightBackend)
+PRODUCT_IDS = tuple(pid for cls in _MYSTICLIGHT for vid, pid in cls.ids)
 
 ZONE_ALL = 0xFF
 ZONE_1 = 0b0001
@@ -30,9 +33,24 @@ WAVE_LEFT_TO_RIGHT = 1
 _MASK_TO_NAME = {ZONE_ALL: "all", ZONE_1: "1", ZONE_2: "2", ZONE_3: "3", ZONE_4: "4"}
 
 
+def _detect_mysticlight():
+    for cls in _MYSTICLIGHT:
+        hit = detect_info(backend=cls.key)
+        if hit:
+            return hit
+    return None
+
+
+def _class_for(vid: int, pid: int):
+    for cls in _MYSTICLIGHT:
+        if (vid, pid) in cls.ids:
+            return cls
+    return MysticLightBackend
+
+
 def find_hidraw() -> Optional[str]:
     """Return the /dev/hidraw node for a MysticLight keyboard, or None."""
-    hit = detect_info(backend=MysticLightBackend.key)
+    hit = _detect_mysticlight()
     return hit[1] if hit else None
 
 
@@ -42,16 +60,19 @@ class MSIKeyboard:
     Accepts integer zone masks (ZONE_*) like the original API.
     """
 
-    def __init__(self, path: Optional[str] = None):
-        hit = None
+    def __init__(self, path: Optional[str] = None, pid: Optional[int] = None):
         if path is None:
-            hit = detect_info(backend=MysticLightBackend.key)
+            hit = _detect_mysticlight()
             if not hit:
                 raise KeyboardError("MSI MysticLight keyboard not found.")
             path, vid, pid = hit[1:4]
+        elif pid is not None:
+            vid = VENDOR_ID
         else:
-            vid, pid = VENDOR_ID, PRODUCT_IDS[0]
-        self._be = MysticLightBackend(path, vid, pid)
+            # use the node's real USB ID so a 1603 gets its wide zone mask
+            ids = {n: (v, p) for n, v, p in enumerate_devices()}
+            vid, pid = ids.get(path, (VENDOR_ID, 0x1601))
+        self._be = _class_for(vid, pid)(path, vid, pid)
 
     def __enter__(self):
         self._be.dev.open()
